@@ -98,6 +98,7 @@ typedef struct {
 
 Queue *queue_init(u64 item_size);
 void queue_deinit(Queue *q);
+void queue_reset(Queue *q);
 
 u64 queue_len(Queue *self);
 void queue_push(Queue *self, void *item);
@@ -336,6 +337,11 @@ Queue *queue_init(u64 item_size) {
 void queue_deinit(Queue *self) {
   vector_deinit(self->items);
   free(self);
+}
+
+void queue_reset(Queue *self) {
+  self->items->size = 0;
+  self->start = 0;
 }
 
 u64 queue_len(Queue *self) { return self->items->size; }
