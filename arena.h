@@ -67,7 +67,7 @@ void arena_print_regions(mem_arena *arena);
   do {                                                                         \
     arena_dealloc(arena, v);                                                   \
     v = NULL;                                                                  \
-  } while (0);
+  } while (0)
 
 #define REALLOC(arena, T, ptr, n)                                              \
   (T *)arena_realloc((arena), (ptr), sizeof(T) * (n))
@@ -78,6 +78,7 @@ i64 get_file_size(char *file) {
   int fd = open(file, O_RDONLY);
   if (fd == -1) {
     fprintf(stderr, "Could not read file\n");
+    close(fd);
     return -1;
   }
   struct stat stat_buf;
@@ -85,6 +86,7 @@ i64 get_file_size(char *file) {
     fprintf(stderr, "Could not get file stats\n");
     return -1;
   }
+  close(fd);
 
   return stat_buf.st_size;
 }
@@ -119,6 +121,8 @@ mem_arena *arena_create(u64 size) {
   u32 pagesize = (u32)sysconf(_SC_PAGESIZE);
   size = ALIGN_UP_POW2(size, pagesize);
   mem_arena *arena = (mem_arena *)reserve_memory(size);
+  if (arena == NULL)
+    return NULL;
   arena->size = size;
   arena->pos = ARENA_BASE_POS;
   arena->start = NULL;
@@ -128,6 +132,8 @@ mem_arena *arena_create(u64 size) {
 
 mem_region *new_region(u64 pos, u64 size) {
   mem_region *r = (mem_region *)malloc(sizeof(mem_region));
+  if (r == NULL)
+    return NULL;
   r->pos = pos;
   r->size = size;
   r->used = false;
@@ -151,8 +157,11 @@ void *arena_alloc(mem_arena *arena, u64 size) {
   }
 
   if (r == NULL) {
-    assert(pos_aligned + total_size < arena->size);
+    if (pos_aligned > arena->size || total_size > arena->size - pos_aligned)
+      return NULL;
     r = new_region(pos_aligned, total_size);
+    if (r == NULL)
+      return NULL;
     if (arena->end == NULL) {
       arena->start = r;
       arena->end = arena->start;
@@ -165,11 +174,15 @@ void *arena_alloc(mem_arena *arena, u64 size) {
     // Split regions
     u64 new_pos = ALIGN_UP_POW2(r->pos + total_size, ARENA_ALIGN);
     if (new_pos < r->pos + r->size) {
-      u64 size = r->pos + r->size - new_pos;
-      r->size = total_size;
-      mem_region *rn = new_region(new_pos, size);
-      rn->next = r->next;
-      r->next = rn;
+      u64 rest_size = r->pos + r->size - new_pos;
+      r->size = new_pos - r->pos;
+      mem_region *rn = new_region(new_pos, rest_size);
+      if (rn != NULL) {
+        rn->next = r->next;
+        r->next = rn;
+        if (arena->end == r)
+          arena->end = rn;
+      }
     }
   }
 
@@ -182,6 +195,8 @@ void *arena_alloc(mem_arena *arena, u64 size) {
 void *arena_realloc(mem_arena *arena, void *ptr, u64 new_size) {
   if (arena == NULL)
     return realloc(ptr, new_size);
+  if (ptr == NULL)
+    return arena_alloc(arena, new_size);
   u64 old_size = BYTE_SIZE(ptr);
   u8 *new_ptr = (u8 *)arena_alloc(arena, new_size);
   u8 *data = (u8 *)ptr;
@@ -196,13 +211,15 @@ void arena_simplify_regions(mem_arena *arena) {
   mem_region *r = arena->start;
   while (r != NULL && r->next != NULL) {
     if (!r->used && !r->next->used) {
-      u64 new_size = r->next->pos + r->next->size - r->pos;
-      r->size = new_size;
-      mem_region *next = r->next->next;
-      free(r->next);
-      r->next = next;
+      mem_region *n = r->next;
+      r->size = n->pos + n->size - r->pos;
+      r->next = n->next;
+      if (arena->end == n)
+        arena->end = r;
+      free(n);
+    } else {
+      r = r->next;
     }
-    r = r->next;
   }
 }
 
@@ -218,6 +235,8 @@ void arena_dealloc(mem_arena *arena, void *ptr) {
 
 void arena_clear(mem_arena *arena) {
   arena_free_regions(arena);
+  arena->start = NULL;
+  arena->end = NULL;
   arena->pos = ARENA_BASE_POS;
 }
 
