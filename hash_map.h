@@ -2,6 +2,7 @@
 #define _HASHMAP_H_
 
 #include <assert.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -67,12 +68,12 @@ static inline u64 _wy_mix(u64 a_, u64 b_) {
 
 static inline void _wy_round(Wyhash *self, const u8 *input);
 static inline void _wyhash_small_key(Wyhash *self, const u8 *input,
-                                    u64 input_len);
+                                     u64 input_len);
 static inline void _wy_final0(Wyhash *self) {
   self->state[0] ^= self->state[1] ^ self->state[2];
 }
 static inline void _wy_final1(Wyhash *self, const u8 *input_lb, u64 input_len,
-                          u64 start_pos);
+                              u64 start_pos);
 static inline u64 _wy_final2(Wyhash *self);
 
 Wyhash wyhash_init(u64 seed);
@@ -113,7 +114,7 @@ u64 hm_get_index(hash_map *hm, const void *key);
 u64 hm_get_or_put_index(hash_map *hm, const void *key);
 kv_entry hm_get_entry(hash_map *hm, const void *key);
 b8 hm_contains_key(hash_map *hm, const void *key);
-u8 *hm_get_value(hash_map *hm, const void *key);
+b8 hm_get_value(hash_map *hm, const void *key, void *value);
 u8 *hm_values(hash_map *hm);
 u8 *hm_keys(hash_map *hm);
 kv_entry hm_get_or_put(hash_map *hm, const void *key);
@@ -196,7 +197,7 @@ Wyhash wyhash_init(u64 seed) {
 }
 
 static inline void _wyhash_small_key(Wyhash *self, const u8 *input,
-                                    u64 input_len) {
+                                     u64 input_len) {
   assert(input_len <= 16);
   if (input_len >= 4) {
     u64 end = input_len - 4;
@@ -214,7 +215,7 @@ static inline void _wyhash_small_key(Wyhash *self, const u8 *input,
 }
 
 static inline void _wy_final1(Wyhash *self, const u8 *input_lb, u64 input_len,
-                          u64 start_pos) {
+                              u64 start_pos) {
   assert(input_len >= 16);
   assert(input_len - start_pos <= 48);
   const u8 *input = input_lb + start_pos;
@@ -223,7 +224,7 @@ static inline void _wy_final1(Wyhash *self, const u8 *input_lb, u64 input_len,
   u64 i = 0;
   while (i + 16 < len) {
     self->state[0] = _wy_mix((*(u64 *)(input + i)) ^ secret[1],
-                         (*(u64 *)(input + i + 8)) ^ self->state[0]);
+                             (*(u64 *)(input + i + 8)) ^ self->state[0]);
     i += 16;
   }
   self->a = *(u64 *)(input_lb + input_len - 16);
@@ -359,7 +360,7 @@ kv_entry hm_get_entry(hash_map *hm, const void *key) {
   u8 *key_ptr = hm->keys + indx * hm->ctx.key_size;
   u8 *value_ptr = hm->values + indx * hm->ctx.value_size;
   return (kv_entry){
-      .found_existing = 1, .key_ptr = key_ptr, .value_ptr = value_ptr};
+      .found_existing = true, .key_ptr = key_ptr, .value_ptr = value_ptr};
 }
 
 b8 hm_contains_key(hash_map *hm, const void *key) {
@@ -367,10 +368,12 @@ b8 hm_contains_key(hash_map *hm, const void *key) {
   return entry.found_existing;
 }
 
-u8 *hm_get_value(hash_map *hm, const void *key) {
+b8 hm_get_value(hash_map *hm, const void *key, void *value) {
   kv_entry entry = hm_get_entry(hm, key);
-  assert(entry.found_existing);
-  return (u8 *)entry.value_ptr;
+  if (!entry.found_existing)
+    return false;
+  memcpy(value, entry.value_ptr, hm->ctx.value_size);
+  return true;
 }
 
 u8 *hm_values(hash_map *hm) {
@@ -500,16 +503,19 @@ b8 get_next(kv_iterator *kvi) {
 #ifdef STRING_IMPLEMENTATION
 
 b8 string8_eql(const hash_map_context ctx, const void *a, const void *b) {
-  assert(ctx.key_size == sizeof(string8));
+  if (ctx.key_size != sizeof(string8)) {
+    fprintf(stderr, "Error: key size does not match string8\n");
+    return false;
+  }
   string8 *sa = (string8 *)a;
   string8 *sb = (string8 *)b;
   if (sa->size != sb->size)
-    return 0;
+    return false;
   for (u64 i = 0; i < sa->size; ++i) {
     if (sa->str[i] != sb->str[i])
-      return 0;
+      return false;
   }
-  return 1;
+  return true;
 }
 
 u64 wyhash_string8(const hash_map_context ctx, const void *strkey) {
