@@ -120,7 +120,7 @@ u8 *hm_keys(hash_map *hm);
 kv_entry hm_get_or_put(hash_map *hm, const void *key);
 void grow_if_needed(hash_map *hm);
 void hm_put(hash_map *hm, const void *key, const void *value);
-void hm_remove(hash_map *hm, const void *key);
+void hm_remove(hash_map *hm, const void *key, void *value);
 void hm_reset(hash_map *hm);
 void hm_put_assume_capacity(hash_map *hm, const void *key, const void *value);
 void hm_deinit(hash_map *hm);
@@ -458,10 +458,12 @@ void hm_put(hash_map *hm, const void *key, const void *value) {
   memcpy(entry.value_ptr, value, hm->ctx.value_size);
 }
 
-void hm_remove(hash_map *hm, const void *key) {
+void hm_remove(hash_map *hm, const void *key, void *value) {
   u64 index = hm_get_index(hm, key);
   if (!is_used(hm, index))
     return;
+  u8 *value_ptr = hm->values + index * hm->ctx.value_size;
+  memcpy(value, value_ptr, hm->ctx.value_size);
   hm->fingerprint[index] = 0x02;
   hm->size--;
 }

@@ -124,6 +124,7 @@ PriorityQueue *priority_queue_init(u64 item_size, void *ctx,
                                    compareFn compare_fn);
 void priority_queue_deinit(PriorityQueue *self);
 
+void priority_queue_reset(PriorityQueue *self);
 u64 priority_queue_len(PriorityQueue *self);
 void priority_queue_push(PriorityQueue *self, void *item);
 void *priority_queue_peek(const PriorityQueue *self);
@@ -383,6 +384,8 @@ void priority_queue_deinit(PriorityQueue *self) {
   vector_deinit(self->items);
   free(self);
 }
+
+void priority_queue_reset(PriorityQueue *self) { self->items->size = 0; }
 
 u64 priority_queue_len(PriorityQueue *self) { return self->items->size; }
 
